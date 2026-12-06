@@ -1,5 +1,6 @@
+import { webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { detectWithChrome } from '../src/detect.js';
+import { createLanguageCache, detectWithChrome } from '../src/detect.js';
 import { voiceFor } from '../src/settings.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -24,4 +25,34 @@ it('uses the page language to resolve unreliable detection of kanji-only text', 
 it('uses the expected English locale unless the learner selects a voice', () => {
   expect(voiceFor('en-GB', {})).toBe('bf_emma');
   expect(voiceFor('en-GB', { 'voice-en': 'af_heart' })).toBe('af_heart');
+});
+
+it('deduplicates concurrent selections and persists fingerprints across worker restarts', async () => {
+  const data = {};
+  const session = {
+    get: async () => data,
+    set: vi.fn(async (next) => Object.assign(data, next)),
+  };
+  const detect = vi.fn(async () => 'ur');
+  const options = { detect, session, subtle: webcrypto.subtle };
+  const first = createLanguageCache(options);
+  await expect(Promise.all([first('ye meraa bhaaii hai'), first('  ye   meraa bhaaii hai ')]))
+    .resolves.toEqual(['ur', 'ur']);
+  await vi.waitFor(() => expect(session.set).toHaveBeenCalled());
+  expect(detect).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(data)).not.toContain('bhaaii');
+  const restarted = createLanguageCache(options);
+  await expect(restarted('ye meraa bhaaii hai')).resolves.toBe('ur');
+  expect(detect).toHaveBeenCalledTimes(1);
+});
+
+it('separates ambiguous language hints and expires old entries', async () => {
+  let now = 0;
+  const detect = vi.fn(async (_text, hint) => hint);
+  const cached = createLanguageCache({ detect, now: () => now, subtle: webcrypto.subtle });
+  await expect(cached('ye meraa bhaaii hai', 'ur')).resolves.toBe('ur');
+  await expect(cached('ye meraa bhaaii hai', 'hi')).resolves.toBe('hi');
+  now += 46 * 60 * 1000;
+  await expect(cached('ye meraa bhaaii hai', 'ur')).resolves.toBe('ur');
+  expect(detect).toHaveBeenCalledTimes(3);
 });

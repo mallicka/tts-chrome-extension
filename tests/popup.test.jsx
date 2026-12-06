@@ -57,3 +57,17 @@ it('clears a cancelled translation and ignores a result that arrives afterward',
   expect(screen.queryByText('Good morning')).toBeNull();
   expect(screen.getByRole('button', { name: 'Translate', exact: true }).disabled).toBe(false);
 });
+
+it('auto-translates the detected language to English independently of saved languages', async () => {
+  const api = fixture({
+    settings: async () => ({ speed: 1, source: 'fr', target: 'de' }),
+    detect: vi.fn(async () => 'ur'),
+    translate: vi.fn(async () => 'These are my new books.'),
+  });
+  render(<Popup api={api} />);
+  await screen.findByDisplayValue('Buenos días');
+  fireEvent.click(screen.getByRole('button', { name: 'Auto-translate to English' }));
+  expect(await screen.findByText('These are my new books.')).toBeTruthy();
+  expect(api.translate).toHaveBeenCalledWith('Buenos días', 'ur', 'en', true, expect.any(Function), expect.any(AbortSignal));
+  expect(screen.getByLabelText('Target language').value).toBe('de');
+});

@@ -1,5 +1,6 @@
-import { cp, mkdir, readdir } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir } from 'node:fs/promises';
 import { build } from 'esbuild';
+import { patchTransformersProgress } from './transformers-progress.mjs';
 
 await mkdir('dist', { recursive: true });
 await cp('static', 'dist', { recursive: true });
@@ -29,6 +30,15 @@ await build({
     popup: 'src/popup-main.jsx',
     'tts-worker': 'src/tts-worker.js',
   },
+  plugins: [{
+    name: 'transformers-download-progress',
+    setup(builder) {
+      builder.onLoad({ filter: /@huggingface[\/]transformers[\/]dist[\/]transformers\.web\.js$/ }, async ({ path }) => ({
+        contents: patchTransformersProgress(await readFile(path, 'utf8')),
+        loader: 'js',
+      }));
+    },
+  }],
   outdir: 'dist',
   bundle: true,
   minify: true,

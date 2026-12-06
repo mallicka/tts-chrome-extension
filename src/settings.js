@@ -6,7 +6,7 @@ export const LANGUAGES = {
   it: 'Italian', ja: 'Japanese', kn: 'Kannada', ko: 'Korean', lt: 'Lithuanian',
   mr: 'Marathi', no: 'Norwegian', pl: 'Polish', pt: 'Portuguese', ro: 'Romanian',
   ru: 'Russian', sk: 'Slovak', sl: 'Slovenian', es: 'Spanish', sv: 'Swedish',
-  ta: 'Tamil', te: 'Telugu', th: 'Thai', tr: 'Turkish', uk: 'Ukrainian', vi: 'Vietnamese',
+  ta: 'Tamil', te: 'Telugu', th: 'Thai', tr: 'Turkish', uk: 'Ukrainian', ur: 'Urdu', vi: 'Vietnamese',
 };
 
 export const VOICES = {
@@ -14,9 +14,15 @@ export const VOICES = {
     bf_emma: 'Emma · UK', bm_george: 'George · UK' },
   es: { ef_dora: 'Dora', em_alex: 'Alex', em_santa: 'Santa' },
   fr: { ff_siwis: 'Siwis' },
-  hi: { hf_alpha: 'Alpha', hm_omega: 'Omega' },
+  hi: { hf_alpha: 'Alpha', hf_beta: 'Beta', hm_omega: 'Omega', hm_psi: 'Psi' },
   it: { if_sara: 'Sara', im_nicola: 'Nicola' },
   pt: { pf_dora: 'Dora · Brazil', pm_alex: 'Alex · Brazil' },
+  ur: { 'mms-urdu': 'MMS Urdu' },
+};
+
+const DEFAULT_VOICES = {
+  en: 'af_heart', 'en-GB': 'bf_emma', es: 'ef_dora', fr: 'ff_siwis',
+  hi: 'hf_alpha', it: 'if_sara', pt: 'pf_dora', ur: 'mms-urdu',
 };
 
 export const MAX_TEXT = 12000;
@@ -43,8 +49,7 @@ export function voiceFor(lang, settings) {
   if (Object.hasOwn(voices, settings['voice-' + languageBase(lang)])) {
     return settings['voice-' + languageBase(lang)];
   }
-  if (/^en-gb$/i.test(lang)) return 'bf_emma';
-  return Object.keys(voices)[0];
+  return /^en-gb$/i.test(lang) ? DEFAULT_VOICES['en-GB'] : DEFAULT_VOICES[languageBase(lang)];
 }
 
 export function validateText(text) {

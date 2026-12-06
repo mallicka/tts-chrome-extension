@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, ChevronDown, Clipboard, Download, Settings2, Square, Volume2 } from 'lucide-react';
+import { ArrowRight, ChevronDown, Clipboard, Download, Languages, Settings2, Square, Volume2 } from 'lucide-react';
 import { DEFAULT_SETTINGS, LANGUAGES, MAX_TEXT, VOICES, languageName, validateText } from './settings.js';
 
 export function Popup({ api, autoTranslate = false }) {
@@ -45,7 +45,7 @@ export function Popup({ api, autoTranslate = false }) {
       setTranslation({ result, source, target: options.target });
     } catch (cause) {
       if (signal.aborted) return;
-      if (cause.code === 'download') setDownload({ message: cause.message, source });
+      if (cause.code === 'download') setDownload({ message: cause.message, source, options });
       else setError(cause.message);
     } finally {
       if (translationTask.current === controller) {
@@ -148,7 +148,7 @@ export function Popup({ api, autoTranslate = false }) {
           <label className="field-label">To
             <select aria-label="Target language" value={settings.target} disabled={loading || translationBusy}
               onChange={(event) => save({ target: event.target.value }, true)}>
-              {Object.entries(LANGUAGES).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+              {Object.entries(LANGUAGES).filter(([code]) => code !== 'ur').map(([code, name]) => <option key={code} value={code}>{name}</option>)}
             </select>
           </label>
         </div>
@@ -163,6 +163,10 @@ export function Popup({ api, autoTranslate = false }) {
             {translationBusy ? <span className="spinner" /> : <ArrowRight size={17} />} Translate
           </button>
         </div>
+        <button className="auto-translate" disabled={textUnavailable || translationBusy}
+          onClick={() => runTranslation(text, { source: '', target: 'en' }, true)}>
+          <Languages size={16} /> Auto-translate to English
+        </button>
       </section>
 
       {translationBusy && (
@@ -177,7 +181,7 @@ export function Popup({ api, autoTranslate = false }) {
       {download && (
         <section className="notice">
           <p>{download.message}</p>
-          <button className="secondary" onClick={() => runTranslation(text, settings, true, download.source)}>
+          <button className="secondary" onClick={() => runTranslation(text, download.options, true, download.source)}>
             <Download size={16} /> Download and continue
           </button>
         </section>
@@ -192,6 +196,7 @@ export function Popup({ api, autoTranslate = false }) {
             </button>
           </div>
           <p dir="auto" lang={translation.target} aria-live="polite">{translation.result}</p>
+          {translation.source.split('-')[0] === 'ur' && <small className="translation-note">Roman Urdu translated through Hindi</small>}
           <button className="quiet" disabled={sending}
             onClick={() => speechAction(() => api.speak(translation.result, { lang: translation.target, speed: settings.speed }))}>
             <Volume2 size={16} /> Read translation
@@ -210,8 +215,8 @@ export function Popup({ api, autoTranslate = false }) {
               <Square size={13} /> Stop
             </button>}
           </div>
-          {modelBusy && speech.progress != null &&
-            <progress max={1} value={speech.progress} aria-label="Kokoro model download" />}
+          {modelBusy &&
+            <progress max={1} value={speech.progress ?? undefined} aria-label="Speech model loading" />}
         </section>
       )}
 

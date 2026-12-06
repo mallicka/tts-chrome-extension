@@ -1,3 +1,4 @@
+import { isRomanHindustani, prepareHindustani } from './hindustani.js';
 import { translationTag, validateText } from './settings.js';
 
 const detectorUnavailable = () => Object.assign(
@@ -64,10 +65,19 @@ export function createTranslationService({
       // eviction safe if callers change pairs while translations are in flight.
       const job = queue.then(async () => {
         signal?.throwIfAborted();
-        const text = validateText(input);
-        const sourceLanguage = translationTag(source);
+        let text = validateText(input);
+        let sourceLanguage = translationTag(source);
         const targetLanguage = translationTag(target);
         if (sourceLanguage === targetLanguage) return text;
+        if (sourceLanguage === 'ur') {
+          if (!isRomanHindustani(text)) {
+            throw new Error('Chrome cannot translate Urdu script. Enter Roman Urdu to translate through Hindi.');
+          }
+          text = prepareHindustani(text, 'hi');
+          sourceLanguage = 'hi';
+        } else if (sourceLanguage === 'hi') {
+          text = prepareHindustani(text, 'hi');
+        }
         const key = `${sourceLanguage}:${targetLanguage}`;
         let session = translators.get(key);
         if (!session) {

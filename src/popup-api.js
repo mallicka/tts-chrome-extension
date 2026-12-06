@@ -1,4 +1,3 @@
-import { detectWithChrome } from './detect.js';
 import { readSelection } from './selection.js';
 import { createTranslationService } from './translation.js';
 import { DEFAULT_SETTINGS } from './settings.js';
@@ -46,14 +45,14 @@ export function popupApi() {
     stop: () => send('STOP'),
     preload: () => send('PRELOAD'),
     async detect(text, activated, report, signal) {
+      const detected = await send('DETECT', { text, hint: sourceHint });
+      signal?.throwIfAborted();
+      if (detected) return detected;
       try {
         return await translation.detect(text, activated, report, signal);
       } catch (error) {
         if (error.code !== 'detector-unavailable') throw error;
-        const detected = await detectWithChrome(text, sourceHint);
-        signal?.throwIfAborted();
-        if (!detected) throw new Error('Choose the source language for this selection.');
-        return detected;
+        throw new Error('Choose the source language for this selection.');
       }
     },
     translate: translation.translate,

@@ -29,3 +29,15 @@ it('returns selected text unchanged when the languages match', async () => {
   const service = createTranslationService({});
   await expect(service.translate('Hello', 'en', 'en')).resolves.toBe('Hello');
 });
+
+it('sends transliterated Roman Urdu through Chrome’s Hindi-to-English pair', async () => {
+  const translate = vi.fn(async () => 'This is my younger brother.');
+  const availability = vi.fn(async () => 'available');
+  const service = createTranslationService({ Translator: {
+    availability, create: async () => ({ translate, destroy() {} }),
+  } });
+  await expect(service.translate('ye meraa chhoTaa bhaaii hai.', 'ur', 'en')).resolves.toBe('This is my younger brother.');
+  expect(availability).toHaveBeenCalledWith({ sourceLanguage: 'hi', targetLanguage: 'en' });
+  expect(translate).toHaveBeenCalledWith('ये मेरा छोटा भाई है।', expect.any(Object));
+  await expect(service.translate('یہ میرا چھوٹا بھائی ہے۔', 'ur', 'en')).rejects.toThrow('Chrome cannot translate Urdu script');
+});

@@ -29,12 +29,13 @@ function finishIfDone() {
   report(job, 'idle', '');
 }
 
-function playChunk({ waveform, samplingRate }) {
+function playChunk({ waveform, samplingRate, playbackRate }) {
   const { job } = active;
   const buffer = audio.createBuffer(1, waveform.length, samplingRate);
   buffer.copyToChannel(waveform, 0);
   const source = audio.createBufferSource();
   source.buffer = buffer;
+  source.playbackRate.value = playbackRate;
   source.connect(audio.destination);
   source.onended = () => {
     sources.delete(source);
@@ -49,11 +50,12 @@ function playChunk({ waveform, samplingRate }) {
   };
   startAt = Math.max(audio.currentTime, startAt);
   source.start(startAt);
-  startAt += buffer.duration;
+  startAt += buffer.duration / playbackRate;
   sources.add(source);
   if (!active.started) {
     active.started = true;
-    report(job, 'playing', 'Playing Kokoro speech');
+    report(job, 'playing', active.fellBack ? 'Playing Hindi Kokoro for Roman Urdu' :
+      active.urdu ? 'Playing Urdu speech' : 'Playing Kokoro speech');
   }
   if (sources.size < 2) worker.postMessage({ type: 'next', job });
   else active.waiting = true;
@@ -77,26 +79,25 @@ function getWorker() {
   };
   worker.onmessage = ({ data }) => {
     const job = active?.job ?? preloadJob;
-    if (!job) return;
+    if (!job || data.job !== job) return;
     if (data.type === 'progress' && !active?.started) {
-      report(job, 'loading', 'Downloading Kokoro model…', { progress: data.progress, preload: !active });
+      const model = data.engine === 'urdu' ? 'Urdu voice' : 'Kokoro model';
+      report(job, 'loading', `Downloading ${model}…`, { progress: data.progress, preload: !active });
     } else if (data.type === 'ready') {
       preloadJob = undefined;
       report(job, active ? 'synthesizing' : 'ready', active ? 'Generating speech…' : 'Kokoro is ready');
-    } else if (data.type === 'load-error') {
+    } else if (data.type === 'fallback') {
+      active.fellBack = true;
+      report(job, 'loading', 'Urdu voice unavailable. Loading Hindi Kokoro…');
+    } else if (data.type === 'error') {
       preloadJob = undefined;
       stopSpeech();
       report(job, 'error', data.message);
-    } else if (data.job === active?.job && active) {
-      if (data.type === 'audio') {
-        try { playChunk(data); } catch (error) { recover(error.message); }
-      } else if (data.type === 'done') {
-        active.done = true;
-        finishIfDone();
-      } else if (data.type === 'error') {
-        stopSpeech();
-        report(job, 'error', data.message);
-      }
+    } else if (data.type === 'audio') {
+      try { playChunk(data); } catch (error) { recover(error.message); }
+    } else if (data.type === 'done') {
+      active.done = true;
+      finishIfDone();
     }
   };
   return worker;
@@ -113,14 +114,14 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     }
     if (message.type === 'PRELOAD') {
       preloadJob = message.job;
-      getWorker().postMessage({ type: 'preload' });
+      getWorker().postMessage({ type: 'preload', job: preloadJob });
       return;
     }
     if (message.type !== 'SPEAK') return;
     stopSpeech();
     preloadJob = undefined;
-    const { job, text, voice, lang, speed } = message;
-    active = { job, done: false };
+    const { job, text, voice, lang, speed, fallback } = message;
+    active = { job, urdu: voice === 'mms-urdu', done: false };
     audio ??= new AudioContext();
     if (audio.state !== 'running') {
       let timer;
@@ -136,7 +137,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       }
     }
     if (active?.job === job) {
-      getWorker().postMessage({ type: 'synthesize', job, text, voice, lang, speed });
+      if (active.urdu) report(job, 'loading', 'Preparing the Urdu voice…');
+      getWorker().postMessage({ type: 'synthesize', job, text, voice, lang, speed, fallback });
     }
   };
   run().then(() => respond({ ok: true }), (error) => {

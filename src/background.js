@@ -1,3 +1,4 @@
+import { isEnhancedVoice, isRomanHindustani, prepareHindustani, systemVoiceFor } from './hindustani.js';
 import { detectWithChrome } from './detect.js';
 import { languageBase, languageName, validateText, voiceFor } from './settings.js';
 
@@ -70,24 +71,32 @@ async function speak(input, options = {}) {
     const lang = options.lang || settings.source || await detectWithChrome(text, options.hint);
     if (currentJob !== job) return;
     if (!lang) throw new Error('Choose the source language in the translate-ai popup.');
-    const voice = voiceFor(lang, settings);
+    const base = languageBase(lang);
     const chosenSpeed = Number(options.speed ?? settings.speed ?? 1);
     const speed = Number.isFinite(chosenSpeed) ? Math.max(0.6, Math.min(1.6, chosenSpeed)) : 1;
-
-    if (voice) {
-      await ensureOffscreen();
-      if (currentJob === job) await offscreen('SPEAK', { job, text, speed, lang, voice });
-      return;
+    const voice = voiceFor(lang, settings);
+    const automaticUrdu = base === 'ur' && !settings['voice-ur'];
+    const automaticHindi = base === 'hi' && !settings['voice-hi'];
+    if (!voice || automaticUrdu || automaticHindi) {
+      const voices = await chrome.tts.getVoices().catch(() => []);
+      const systemVoice = systemVoiceFor(voices, lang);
+      if (systemVoice && (!voice || automaticUrdu || isEnhancedVoice(systemVoice))) {
+        if (currentJob !== job) return;
+        const input = ['ur', 'hi'].includes(base) ? prepareHindustani(text, base) : text;
+        const parts = Array.from(new Intl.Segmenter(systemVoice.lang, { granularity: 'sentence' }).segment(input),
+          ({ segment }) => segment.match(/[\s\S]{1,3000}/gu)).flat().filter(Boolean);
+        playSystemSpeech(parts, 0, systemVoice, speed, job);
+        return;
+      }
     }
 
-    const voices = (await chrome.tts.getVoices()).filter((item) =>
-      !item.remote && languageBase(item.lang) === languageBase(lang));
-    const matchingVoice = voices.find((item) => item.lang.toLowerCase() === lang.toLowerCase()) ?? voices[0];
     if (currentJob !== job) return;
-    if (!matchingVoice) throw new Error(`Install a local ${languageName(lang)} voice in your system’s speech settings.`);
-    const parts = Array.from(new Intl.Segmenter(lang, { granularity: 'sentence' }).segment(text),
-      ({ segment }) => segment.match(/[\s\S]{1,3000}/gu)).flat().filter(Boolean);
-    playSystemSpeech(parts, 0, matchingVoice, speed, job);
+    if (!voice) throw new Error(`Install a local ${languageName(lang)} voice in your system’s speech settings.`);
+    const input = ['ur', 'hi'].includes(base) ? prepareHindustani(text, base) : text;
+    const fallback = automaticUrdu && isRomanHindustani(text) ?
+      { text: prepareHindustani(text, 'hi'), lang: 'hi', voice: voiceFor('hi', settings) } : undefined;
+    await ensureOffscreen();
+    if (currentJob === job) await offscreen('SPEAK', { job, text: input, speed, lang, voice, fallback });
   } catch (error) {
     await status(job, 'error', error.message);
     throw error;
@@ -99,7 +108,7 @@ function playSystemSpeech(parts, index, voice, speed, job) {
     lang: voice.lang, voiceName: voice.voiceName, extensionId: voice.extensionId, rate: speed,
     onEvent(event) {
       if (currentJob !== job) return;
-      if (event.type === 'start') void status(job, 'playing', `Playing a local ${languageName(voice.lang)} voice`);
+      if (event.type === 'start') void status(job, 'playing', `Playing a local ${languageName(voice.lang)} voice${fallback ? ' for ' + fallback : ''}`);
       if (event.type === 'error') void status(job, 'error', event.errorMessage || 'The system voice could not play.');
       if (event.type === 'end') {
         if (index + 1 < parts.length) playSystemSpeech(parts, index + 1, voice, speed, job);
@@ -137,7 +146,7 @@ async function stop() {
   }
 }
 
-async function openTranslation(input) {
+async function openTranslation(input, hint) {
   const text = validateText(input);
   const job = crypto.randomUUID();
   const key = 'translation:' + job;
@@ -146,7 +155,7 @@ async function openTranslation(input) {
   const expired = Object.keys(stored).filter((entry) =>
     entry.startsWith('translation:') && timestamp - stored[entry].timestamp > 300000);
   if (expired.length) await chrome.storage.session.remove(expired);
-  await chrome.storage.session.set({ [key]: { text, timestamp } });
+  await chrome.storage.session.set({ [key]: { text, timestamp, hint } });
   try {
     await chrome.windows.create({
       url: chrome.runtime.getURL('popup.html#request=' + job),
@@ -160,10 +169,10 @@ async function openTranslation(input) {
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   const action = async () => {
-    if (info.menuItemId === TRANSLATE) return openTranslation(info.selectionText);
-    if (info.menuItemId !== READ) return;
+    if (![READ, TRANSLATE].includes(info.menuItemId)) return;
     const hint = tab?.id == null ? '' : await chrome.tabs.detectLanguage(tab.id).catch(() => '');
-    return speak(info.selectionText, { hint: hint === 'und' ? '' : hint });
+    if (info.menuItemId === TRANSLATE) return openTranslation(info.selectionText, hint);
+    return speak(info.selectionText, { hint });
   };
   action().catch(async (error) => {
     const { speech } = await chrome.storage.session.get('speech');
@@ -173,6 +182,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 });
 
 const actions = {
+  DETECT: ({ text, hint }) => detectWithChrome(validateText(text), hint),
   SPEAK: ({ text, options }) => speak(text, options),
   STOP: stop,
   PRELOAD: preload,

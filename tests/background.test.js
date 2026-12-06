@@ -32,7 +32,7 @@ beforeEach(async () => {
     windows: { create: vi.fn(async () => ({ id: 42 })) },
     tabs: { detectLanguage: async () => 'en' },
     i18n: { detectLanguage: async () => ({ isReliable: true, languages: [{ language: 'es', percentage: 100 }] }) },
-    tts: { stop: vi.fn() },
+    tts: { stop: vi.fn(), speak: vi.fn(), getVoices: vi.fn(async () => []) },
     offscreen: { createDocument: vi.fn() },
     action: { setBadgeText: vi.fn(), setTitle: vi.fn() },
   };
@@ -69,4 +69,31 @@ it('hands a selection to the translation window without placing the text in the 
   expect(id).toBeTruthy();
   expect(url).not.toContain(encodeURIComponent(selectionText));
   expect(storage['translation:' + id]).toMatchObject({ text: selectionText });
+});
+
+it('uses the native Urdu neural model when Chrome has no Urdu voice', async () => {
+  menuClicked({ menuItemId: 'translate-ai-read', selectionText: 'ye meraa chhoTaa bhaaii hai.' }, { id: 9 });
+  await vi.waitFor(() => expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'SPEAK', lang: 'ur', voice: 'mms-urdu', text: 'یہ میرا چھوٹا بھائی ہے۔',
+    fallback: { lang: 'hi', voice: 'hf_alpha', text: 'ये मेरा छोटा भाई है।' },
+  })));
+});
+
+it('passes Urdu script to a matching local Urdu voice when one is installed', async () => {
+  chrome.tts.getVoices.mockResolvedValue([{ lang: 'ur-PK', voiceName: 'Urdu Enhanced', remote: false }]);
+  menuClicked({ menuItemId: 'translate-ai-read', selectionText: 'ye merii ammii haiN.' }, { id: 9 });
+  await vi.waitFor(() => expect(chrome.tts.speak).toHaveBeenCalledWith(
+    'یہ میری امی ہیں۔',
+    expect.objectContaining({ lang: 'ur-PK', voiceName: 'Urdu Enhanced' }),
+    expect.any(Function),
+  ));
+});
+
+it('respects an explicit Hindi Kokoro voice even when an enhanced system voice is available', async () => {
+  chrome.storage.local.get = async () => ({ source: 'hi', 'voice-hi': 'hm_psi' });
+  chrome.tts.getVoices.mockResolvedValue([{ lang: 'hi-IN', voiceName: 'Hindi Premium' }]);
+  menuClicked({ menuItemId: 'translate-ai-read', selectionText: 'ye meraa bhaaii hai.' }, { id: 9 });
+  await vi.waitFor(() => expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'SPEAK', lang: 'hi', voice: 'hm_psi', text: 'ये मेरा भाई है।',
+  })));
 });

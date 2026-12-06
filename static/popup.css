@@ -36,6 +36,9 @@ button { cursor: pointer; min-height: 36px; display: inline-flex; align-items: c
 button svg, summary svg { flex: none; }
 button:disabled { cursor: default; opacity: .55; }
 .primary { color: #fff; background: var(--accent); }
+.auto-translate { background: #f1f6ed; border-color: var(--line); color: var(--accent); }
+.auto-translate:hover:enabled { background: #e5f0e1; }
+.translation-note { color: var(--muted); font-size: 11px; }
 .primary:hover:enabled { background: #1b6054; }
 .secondary { background: #e9f2e6; border-color: #d9e7d6; color: #203c31; }
 .secondary:hover:enabled { background: #deecd9; }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "translate-ai",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "minimum_chrome_version": "138",
   "description": "Read selected text aloud with Kokoro and translate it with Chrome’s on-device AI.",
   "permissions": ["activeTab", "contextMenus", "offscreen", "scripting", "storage", "tts", "unlimitedStorage"],
